@@ -1,0 +1,17 @@
+[project]
+name = "cloudsoc"
+version = "1.0.0"
+description = "Detect attacks on Azure and Microsoft 365 with Microsoft Sentinel, and test every rule without Azure"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 180
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+per-file-ignores = { "tests/*" = ["S101"], "cloudsoc/report.py" = ["E501"], "cloudsoc/company.py" = ["E501"], "cloudsoc/recorded.py" = ["E501"] }

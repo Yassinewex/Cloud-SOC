@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.gz binary
+*.png binary
+infra/rules.json linguist-generated
+rules/local/*.yaml linguist-generated
