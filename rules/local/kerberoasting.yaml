@@ -1,0 +1,48 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: e550c497-fb2a-5f2a-8303-f55052627520
+name: 'Windows: service ticket requested with weak encryption'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: An account asks for a Kerberos ticket encrypted with RC4 for a service account. The ticket can be attacked offline to find the password.
+response: Ask the user of the account. Give the service account a long random password and allow AES only.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1558.003
+query: |
+  Event
+  | where EventLog == "Security" and EventID in (4769)
+  | extend ServiceName = extract(@'<Data Name="ServiceName">([^<]*)</Data>', 1, EventData)
+  | extend ServiceName = replace_string(replace_string(replace_string(ServiceName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend Status = extract(@'<Data Name="Status">([^<]*)</Data>', 1, EventData)
+  | extend Status = replace_string(replace_string(replace_string(Status, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend SubjectUserName = extract(@'<Data Name="SubjectUserName">([^<]*)</Data>', 1, EventData)
+  | extend SubjectUserName = replace_string(replace_string(replace_string(SubjectUserName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend TargetUserName = extract(@'<Data Name="TargetUserName">([^<]*)</Data>', 1, EventData)
+  | extend TargetUserName = replace_string(replace_string(replace_string(TargetUserName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend TicketEncryptionType = extract(@'<Data Name="TicketEncryptionType">([^<]*)</Data>', 1, EventData)
+  | extend TicketEncryptionType = replace_string(replace_string(replace_string(TicketEncryptionType, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (EventID == 4769 and (TicketEncryptionType =~ @"0x17" or TicketEncryptionType =~ @"0x18") and Status =~ @"0x0") and not(ServiceName endswith @"$" or ServiceName =~ @"krbtgt")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(ServiceName, 0, 500)), User = take_any(coalesce(TargetUserName, User, SubjectUserName, "")) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

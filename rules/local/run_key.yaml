@@ -1,0 +1,42 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 3d5f615b-2e6d-57df-a925-17775cb125e9
+name: 'Windows: program started at each sign-in (Run key)'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: A registry value was added to start a script, or a file from a user folder, at each sign-in.
+response: Delete the value and keep the file it starts for analysis.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+relevantTechniques:
+- T1547.001
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (13)
+  | extend Details = extract(@'<Data Name="Details">([^<]*)</Data>', 1, EventData)
+  | extend Details = replace_string(replace_string(replace_string(Details, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend TargetObject = extract(@'<Data Name="TargetObject">([^<]*)</Data>', 1, EventData)
+  | extend TargetObject = replace_string(replace_string(replace_string(TargetObject, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (TargetObject contains @"\Microsoft\Windows\CurrentVersion\Run\" or TargetObject contains @"\Microsoft\Windows\CurrentVersion\RunOnce\") and (Details contains @"powershell" or Details contains @"pwsh" or Details contains @"cmd.exe" or Details contains @"wscript" or Details contains @"mshta" or Details contains @"rundll32" or Details contains @"\Temp\" or Details contains @"\Users\Public\" or Details contains @"\Downloads\")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(TargetObject, 0, 500)), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

@@ -1,0 +1,12 @@
+Kind,Value,Note
+domain,secure-login.northbank-verify.example,link in the email (html)
+url,https://secure-login.northbank-verify.example/session?id=8841,link in the email (html)
+email,security@northbank.example,sender
+domain,mailbox-renew.pages.dev,link in the email (QR code)
+url,https://mailbox-renew.pages.dev/northbank,link in the email (QR code)
+email,it-support@workspace-renewal.example,sender
+domain,collect.docs-viewer.example,link in the email (form)
+url,https://collect.docs-viewer.example/post,link in the email (form)
+sha256,3bd8692074be7fb4d8b032a6912fb1d80d61751eb65a7c93e96aaae55be2dec1,attachment Contract_signed.pdf.html
+filename,Contract_signed.pdf.html,attachment
+email,no-reply@docs-viewer.example,sender

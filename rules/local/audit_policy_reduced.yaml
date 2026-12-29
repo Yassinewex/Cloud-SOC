@@ -1,0 +1,42 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: d07129e8-4e46-5f5d-a390-79390d43fa46
+name: 'Windows: recording of events reduced'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A command turns off a part of the audit policy, or moves or turns off an event log.
+response: Put the audit policy back, then look at what the account did since the change.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1685.001
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (1)
+  | extend CommandLine = extract(@'<Data Name="CommandLine">([^<]*)</Data>', 1, EventData)
+  | extend CommandLine = replace_string(replace_string(replace_string(CommandLine, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend Image = extract(@'<Data Name="Image">([^<]*)</Data>', 1, EventData)
+  | extend Image = replace_string(replace_string(replace_string(Image, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (Image endswith @"\auditpol.exe" and (CommandLine contains @"disable" or CommandLine contains @"/clear" or CommandLine contains @"/remove" or CommandLine contains @"/restore")) or ((Image endswith @"\wevtutil.exe" and (CommandLine contains @" sl " or CommandLine contains @" set-log ")) and (CommandLine contains @"/e:false" or CommandLine contains @"/enabled:false" or CommandLine contains @"/lfn" or CommandLine contains @"/logfilename"))
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(CommandLine, 0, 500)), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

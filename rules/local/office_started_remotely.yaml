@@ -1,0 +1,44 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 941b12e9-fa56-5006-b754-4c006457e837
+name: 'Windows: excel or Word started by another program (DCOM)'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: Office was started by the DCOM service instead of a person. This is a way to run a macro on another computer.
+response: Look for a network sign-in (event 4624, type 3) just before, and for what Office started next.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- LateralMovement
+relevantTechniques:
+- T1021.003
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (1)
+  | extend CommandLine = extract(@'<Data Name="CommandLine">([^<]*)</Data>', 1, EventData)
+  | extend CommandLine = replace_string(replace_string(replace_string(CommandLine, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend Image = extract(@'<Data Name="Image">([^<]*)</Data>', 1, EventData)
+  | extend Image = replace_string(replace_string(replace_string(Image, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend ParentImage = extract(@'<Data Name="ParentImage">([^<]*)</Data>', 1, EventData)
+  | extend ParentImage = replace_string(replace_string(replace_string(ParentImage, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where ParentImage endswith @"\svchost.exe" and (Image endswith @"\excel.exe" or Image endswith @"\winword.exe" or Image endswith @"\outlook.exe") and CommandLine contains @"embedding"
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(CommandLine, 0, 500)), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

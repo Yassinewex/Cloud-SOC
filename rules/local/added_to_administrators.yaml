@@ -1,0 +1,45 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 08e5251f-2e21-5b88-9fc5-ae819e143e27
+name: 'Windows: account added to the administrators'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: An account became a member of the local Administrators group or of Domain Admins.
+response: Remove the account from the group if the change was not planned, then look at what it did.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1098.007
+query: |
+  Event
+  | where EventLog == "Security" and EventID in (4728, 4732, 4756)
+  | extend SubjectUserName = extract(@'<Data Name="SubjectUserName">([^<]*)</Data>', 1, EventData)
+  | extend SubjectUserName = replace_string(replace_string(replace_string(SubjectUserName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend TargetSid = extract(@'<Data Name="TargetSid">([^<]*)</Data>', 1, EventData)
+  | extend TargetSid = replace_string(replace_string(replace_string(TargetSid, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend TargetUserName = extract(@'<Data Name="TargetUserName">([^<]*)</Data>', 1, EventData)
+  | extend TargetUserName = replace_string(replace_string(replace_string(TargetUserName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (EventID == 4732 and TargetSid =~ @"S-1-5-32-544") or ((EventID == 4728 or EventID == 4756) and (TargetSid endswith @"-512" or TargetSid endswith @"-519"))
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(""), User = take_any(coalesce(TargetUserName, User, SubjectUserName, "")) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

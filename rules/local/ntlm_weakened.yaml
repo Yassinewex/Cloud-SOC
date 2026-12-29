@@ -1,0 +1,42 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: ce9e48a0-dd4f-5639-8556-ece2268a9c76
+name: 'Windows: password protection of the network weakened'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A registry value now allows old NTLM answers, which are easy to break. An attacker can then get a password without touching LSASS.
+response: Put the value back (5 for LmCompatibilityLevel) and change the passwords of the accounts signed in at that time.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1003
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (13)
+  | extend Details = extract(@'<Data Name="Details">([^<]*)</Data>', 1, EventData)
+  | extend Details = replace_string(replace_string(replace_string(Details, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend TargetObject = extract(@'<Data Name="TargetObject">([^<]*)</Data>', 1, EventData)
+  | extend TargetObject = replace_string(replace_string(replace_string(TargetObject, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (TargetObject endswith @"\Control\Lsa\LmCompatibilityLevel" and (Details contains @"0x00000000" or Details contains @"0x00000001" or Details contains @"0x00000002")) or ((TargetObject endswith @"\Lsa\MSV1_0\NtlmMinClientSec" or TargetObject endswith @"\Lsa\MSV1_0\RestrictSendingNTLMTraffic") and Details contains @"0x00000000")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(TargetObject, 0, 500)), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

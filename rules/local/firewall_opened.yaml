@@ -1,0 +1,42 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: a8203f36-373d-50fb-b0c6-c16a02dec065
+name: 'Windows: firewall opened from the command line'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: A command turned the Windows firewall off or opened a port.
+response: Close the port and find the program that was waiting for connections on it.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1686.003
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (1)
+  | extend CommandLine = extract(@'<Data Name="CommandLine">([^<]*)</Data>', 1, EventData)
+  | extend CommandLine = replace_string(replace_string(replace_string(CommandLine, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend Image = extract(@'<Data Name="Image">([^<]*)</Data>', 1, EventData)
+  | extend Image = replace_string(replace_string(replace_string(Image, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (Image endswith @"\netsh.exe" and CommandLine contains @"firewall") and (((CommandLine contains @" add " and CommandLine contains @"allow") or (CommandLine contains @"firewall add" and CommandLine contains @"portopening")) or (CommandLine contains @"state off" or CommandLine contains @"opmode disable" or CommandLine contains @"opmode mode=disable"))
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(CommandLine, 0, 500)), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

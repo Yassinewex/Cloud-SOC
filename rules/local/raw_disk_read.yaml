@@ -1,0 +1,42 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: f529f436-e72c-5793-986b-85a88ef51846
+name: 'Windows: disk read directly by PowerShell'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: PowerShell reads the disk without going through files. This copies files that Windows keeps locked, such as the password database of a domain.
+response: Consider every password of the domain as known if this is a domain controller.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+- DefenseEvasion
+relevantTechniques:
+- T1003.003
+- T1006
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (9)
+  | extend Image = extract(@'<Data Name="Image">([^<]*)</Data>', 1, EventData)
+  | extend Image = replace_string(replace_string(replace_string(Image, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where Image endswith @"\powershell.exe" or Image endswith @"\pwsh.exe"
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(""), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

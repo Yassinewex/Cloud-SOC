@@ -1,0 +1,41 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 6f7fb26a-c094-51cf-a126-a2b1ab9222b7
+name: 'Windows: hidden task in WMI'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: WMI was told to start something each time a given event happens. It is a discreet way to stay on a computer.
+response: List the filters and consumers in root\\subscription, then delete the ones nobody knows.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1546.003
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (19, 20, 21)
+  | extend Consumer = extract(@'<Data Name="Consumer">([^<]*)</Data>', 1, EventData)
+  | extend Consumer = replace_string(replace_string(replace_string(Consumer, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where EventID == 21 and not(Consumer contains @"SCM Event Log Consumer")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(""), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

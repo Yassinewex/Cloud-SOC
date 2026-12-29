@@ -1,0 +1,48 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: dd2ebd73-c6e6-5a86-864a-3e82827916d4
+name: 'Windows: password database read in the registry'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A program opens the SAM key, where Windows keeps the passwords of local accounts, or the key that decrypts it. Mimikatz and similar tools read it directly, without making a file.
+response: Isolate the computer. Change the passwords of its local accounts.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1003.002
+query: |
+  Event
+  | where EventLog == "Security" and EventID in (4656, 4663)
+  | extend ObjectName = extract(@'<Data Name="ObjectName">([^<]*)</Data>', 1, EventData)
+  | extend ObjectName = replace_string(replace_string(replace_string(ObjectName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend ObjectType = extract(@'<Data Name="ObjectType">([^<]*)</Data>', 1, EventData)
+  | extend ObjectType = replace_string(replace_string(replace_string(ObjectType, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend ProcessName = extract(@'<Data Name="ProcessName">([^<]*)</Data>', 1, EventData)
+  | extend ProcessName = replace_string(replace_string(replace_string(ProcessName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend SubjectUserName = extract(@'<Data Name="SubjectUserName">([^<]*)</Data>', 1, EventData)
+  | extend SubjectUserName = replace_string(replace_string(replace_string(SubjectUserName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend TargetUserName = extract(@'<Data Name="TargetUserName">([^<]*)</Data>', 1, EventData)
+  | extend TargetUserName = replace_string(replace_string(replace_string(TargetUserName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (((EventID == 4656 or EventID == 4663) and ObjectType =~ @"Key" and ObjectName contains @"\REGISTRY\MACHINE\SAM\SAM\DOMAINS\Account\Users") or (EventID == 4656 and ObjectType =~ @"Key" and ObjectName endswith @"\REGISTRY\MACHINE\SAM") or ((EventID == 4656 or EventID == 4663) and ObjectType =~ @"Key" and (ObjectName endswith @"\Control\Lsa\JD" or ObjectName endswith @"\Control\Lsa\Skew1" or ObjectName endswith @"\Control\Lsa\GBG"))) and not(ProcessName endswith @"\lsass.exe" or ProcessName endswith @"\services.exe" or ProcessName endswith @"\svchost.exe" or ProcessName endswith @"\mmc.exe" or ProcessName endswith @"\LogonUI.exe")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(ObjectName, 0, 500)), User = take_any(coalesce(TargetUserName, User, SubjectUserName, "")) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

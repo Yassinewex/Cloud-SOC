@@ -1,0 +1,44 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: dc44c95d-2d4a-5365-ad50-088ce97a9f06
+name: 'Windows: memory of LSASS read by another program'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A program opens LSASS, the process that keeps passwords in memory, with the right to read it.
+response: Isolate the computer. Change the passwords of every account that was signed in on it.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1003.001
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (10)
+  | extend GrantedAccess = extract(@'<Data Name="GrantedAccess">([^<]*)</Data>', 1, EventData)
+  | extend GrantedAccess = replace_string(replace_string(replace_string(GrantedAccess, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend SourceImage = extract(@'<Data Name="SourceImage">([^<]*)</Data>', 1, EventData)
+  | extend SourceImage = replace_string(replace_string(replace_string(SourceImage, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend TargetImage = extract(@'<Data Name="TargetImage">([^<]*)</Data>', 1, EventData)
+  | extend TargetImage = replace_string(replace_string(replace_string(TargetImage, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (TargetImage endswith @"\lsass.exe" and (GrantedAccess =~ @"0x1010" or GrantedAccess =~ @"0x1410" or GrantedAccess =~ @"0x1438" or GrantedAccess =~ @"0x143a" or GrantedAccess =~ @"0x1f0fff" or GrantedAccess =~ @"0x1f1fff" or GrantedAccess =~ @"0x1f2fff" or GrantedAccess =~ @"0x1f3fff" or GrantedAccess =~ @"0x1fffff")) and ((SourceImage endswith @"\rundll32.exe" or SourceImage endswith @"\powershell.exe" or SourceImage endswith @"\taskmgr.exe" or SourceImage endswith @"\cmd.exe") or not(SourceImage startswith @"C:\Windows\System32\" or SourceImage startswith @"C:\Program Files\" or SourceImage startswith @"C:\Program Files (x86)\" or SourceImage startswith @"C:\ProgramData\Microsoft\Windows Defender\"))
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(""), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

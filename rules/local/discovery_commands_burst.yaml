@@ -1,0 +1,46 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: a93379f3-1248-575e-8e45-d6053bae9624
+name: 'Windows: several discovery commands in a row'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: Different commands about the user, the computer and the network, within two minutes. It is often the first thing an intruder does.
+response: Ask the user. If they did not type the commands, look at what started them.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Discovery
+relevantTechniques:
+- T1033
+- T1082
+- T1016
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (1)
+  | extend Image = extract(@'<Data Name="Image">([^<]*)</Data>', 1, EventData)
+  | extend Image = replace_string(replace_string(replace_string(Image, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where Image endswith @"\whoami.exe" or Image endswith @"\systeminfo.exe" or Image endswith @"\ipconfig.exe" or Image endswith @"\net.exe" or Image endswith @"\nltest.exe" or Image endswith @"\arp.exe" or Image endswith @"\netstat.exe" or Image endswith @"\tasklist.exe" or Image endswith @"\quser.exe" or Image endswith @"\route.exe" or Image endswith @"\nslookup.exe"
+  // Windows of 2 minutes that start every 20 seconds
+  | mv-expand Window = range(bin(TimeGenerated, 20s) - 100s, bin(TimeGenerated, 20s), 20s) to typeof(datetime)
+  | summarize Different = dcount(tolower(Image)), Values = make_set(Image, 20), StartTime = min(TimeGenerated), Host = take_any(Computer) by User, Window
+  | where Different >= 5
+  | summarize arg_max(Different, StartTime, Host, Values) by User, Period = bin(StartTime, 1h)
+  | project TimeGenerated = StartTime, Host, User, Different, Values
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

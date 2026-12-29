@@ -1,0 +1,40 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 42348434-71ea-5957-88b6-ced458347a79
+name: 'Windows: folder hidden from the antivirus'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A command tells Microsoft Defender to ignore a folder or a program, or turns its protection off.
+response: Remove the exclusion and scan the folder.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-PowerShell/Operational" and EventID in (4104)
+  | extend ScriptBlockText = extract(@'<Data Name="ScriptBlockText">([^<]*)</Data>', 1, EventData)
+  | extend ScriptBlockText = replace_string(replace_string(replace_string(ScriptBlockText, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (ScriptBlockText contains @"Add-MpPreference" or ScriptBlockText contains @"Set-MpPreference") and (ScriptBlockText contains @"-Exclusion" or ScriptBlockText contains @"-DisableRealtimeMonitoring" or ScriptBlockText contains @"-DisableIOAVProtection" or ScriptBlockText contains @"-DisableScriptScanning")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(ScriptBlockText, 0, 500)), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

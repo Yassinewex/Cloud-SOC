@@ -1,0 +1,46 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 34a8d086-d376-58bb-bf09-eca28a45f361
+name: 'Windows: kerberos traffic from an unusual program'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A program talks to the Kerberos service directly. Normally only Windows itself (lsass.exe) does it. Tools that steal or forge tickets do it too.
+response: Find where the program comes from. Sign the account out everywhere and change its password.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+- LateralMovement
+relevantTechniques:
+- T1558
+- T1550.003
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (3)
+  | extend DestinationPort = extract(@'<Data Name="DestinationPort">([^<]*)</Data>', 1, EventData)
+  | extend DestinationPort = replace_string(replace_string(replace_string(DestinationPort, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend Image = extract(@'<Data Name="Image">([^<]*)</Data>', 1, EventData)
+  | extend Image = replace_string(replace_string(replace_string(Image, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend Initiated = extract(@'<Data Name="Initiated">([^<]*)</Data>', 1, EventData)
+  | extend Initiated = replace_string(replace_string(replace_string(Initiated, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (DestinationPort == "88" and Initiated =~ @"true") and not(Image endswith @"\lsass.exe" or (Image =~ @"System" or Image =~ @"<unknown process>"))
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(""), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

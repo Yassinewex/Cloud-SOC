@@ -1,0 +1,43 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 109f2d4a-c3bf-5c21-8bd5-f82fd9ab04b7
+name: 'Windows: program started through WMI'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: The WMI service starts a program. Attackers use it to run commands on another computer.
+response: Look for a network sign-in (event 4624, type 3) just before, to find the computer it came from.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- LateralMovement
+relevantTechniques:
+- T1047
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (1)
+  | extend Image = extract(@'<Data Name="Image">([^<]*)</Data>', 1, EventData)
+  | extend Image = replace_string(replace_string(replace_string(Image, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend ParentImage = extract(@'<Data Name="ParentImage">([^<]*)</Data>', 1, EventData)
+  | extend ParentImage = replace_string(replace_string(replace_string(ParentImage, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where ParentImage endswith @"\wmiprvse.exe" and not((Image endswith @"\WerFault.exe" or Image endswith @"\WmiPrvSE.exe" or Image endswith @"\conhost.exe" or Image endswith @"\mofcomp.exe" or Image endswith @"\unsecapp.exe") or (Image startswith @"C:\Program Files\" or Image startswith @"C:\Program Files (x86)\"))
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(""), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

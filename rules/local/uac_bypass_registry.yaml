@@ -1,0 +1,40 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 246bbd52-8810-51ef-8ef8-6968281e3997
+name: 'Windows: administrator prompt bypassed'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A registry key read by a trusted Windows program was changed, so that it starts something else with administrator rights and no prompt.
+response: Delete the key and look at the program named in its value.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- PrivilegeEscalation
+relevantTechniques:
+- T1548.002
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (13)
+  | extend TargetObject = extract(@'<Data Name="TargetObject">([^<]*)</Data>', 1, EventData)
+  | extend TargetObject = replace_string(replace_string(replace_string(TargetObject, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where TargetObject contains @"\ms-settings\shell\open\command" or TargetObject contains @"\mscfile\shell\open\command" or TargetObject contains @"\exefile\shell\runas\command" or TargetObject contains @"\Folder\shell\open\command" or TargetObject contains @"\AppX82a6gwre4fdg3bt635tn5ctqjf8msdd2\Shell\open\command"
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(TargetObject, 0, 500)), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

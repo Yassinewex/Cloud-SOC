@@ -1,0 +1,42 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: b429a2aa-7a7b-55bb-97f4-7fae08409517
+name: 'Windows: new local account'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: A user account was created on this computer.
+response: Ask the administrator named in the event. Disable the account if nobody knows it.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+relevantTechniques:
+- T1136.001
+query: |
+  Event
+  | where EventLog == "Security" and EventID in (4720)
+  | extend SubjectUserName = extract(@'<Data Name="SubjectUserName">([^<]*)</Data>', 1, EventData)
+  | extend SubjectUserName = replace_string(replace_string(replace_string(SubjectUserName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend TargetUserName = extract(@'<Data Name="TargetUserName">([^<]*)</Data>', 1, EventData)
+  | extend TargetUserName = replace_string(replace_string(replace_string(TargetUserName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where EventID == 4720
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(""), User = take_any(coalesce(TargetUserName, User, SubjectUserName, "")) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

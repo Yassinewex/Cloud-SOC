@@ -1,0 +1,42 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 812fd175-43cb-51ee-bb38-d47ee37ca325
+name: 'Windows: powerShell downloads code and runs it'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A script takes code from the network and runs it directly in memory, without saving a file.
+response: Get the code from the same address in a safe place, or from event 4104, and look for what it did next.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- CommandAndControl
+relevantTechniques:
+- T1059.001
+- T1105
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-PowerShell/Operational" and EventID in (4104)
+  | extend ScriptBlockText = extract(@'<Data Name="ScriptBlockText">([^<]*)</Data>', 1, EventData)
+  | extend ScriptBlockText = replace_string(replace_string(replace_string(ScriptBlockText, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (ScriptBlockText contains @"DownloadString" or ScriptBlockText contains @"DownloadData" or ScriptBlockText contains @"Invoke-WebRequest" or ScriptBlockText contains @"Invoke-RestMethod") and (ScriptBlockText contains @"IEX(" or ScriptBlockText contains @"IEX (" or ScriptBlockText contains @"Invoke-Expression" or ScriptBlockText contains @"| IEX" or ScriptBlockText contains @"|IEX" or ScriptBlockText contains @"FromBase64String")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(ScriptBlockText, 0, 500)), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

@@ -1,0 +1,42 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: d55f537c-922f-540c-82db-a7de400a7833
+name: 'Windows: event logging turned off'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: The event log service was disabled, or a registry value that stops the recording was written.
+response: Turn logging on again. Consider that everything after this moment is missing from the logs.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1685.001
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (13)
+  | extend Details = extract(@'<Data Name="Details">([^<]*)</Data>', 1, EventData)
+  | extend Details = replace_string(replace_string(replace_string(Details, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend TargetObject = extract(@'<Data Name="TargetObject">([^<]*)</Data>', 1, EventData)
+  | extend TargetObject = replace_string(replace_string(replace_string(TargetObject, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (TargetObject endswith @"\Services\EventLog\Start" and (Details contains @"0x00000004" or Details contains @"0x00000003")) or TargetObject contains @"\Control\MiniNt" or (TargetObject endswith @"\Audit\ProcessCreationIncludeCmdLine_Enabled" and Details contains @"0x00000000")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(TargetObject, 0, 500)), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

@@ -1,0 +1,43 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: a41f78e1-0a2c-5692-ae14-4afa8e4dcf47
+name: 'Windows: scheduled task that runs a script'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: A task was created to run a script or a file from a folder where any user can write.
+response: Read the action of the task, delete it, and keep the file it runs for analysis.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- Execution
+relevantTechniques:
+- T1053.005
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (1)
+  | extend CommandLine = extract(@'<Data Name="CommandLine">([^<]*)</Data>', 1, EventData)
+  | extend CommandLine = replace_string(replace_string(replace_string(CommandLine, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend Image = extract(@'<Data Name="Image">([^<]*)</Data>', 1, EventData)
+  | extend Image = replace_string(replace_string(replace_string(Image, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (Image endswith @"\schtasks.exe" and CommandLine contains @"/create") and (CommandLine contains @"powershell" or CommandLine contains @"pwsh" or CommandLine contains @"cmd.exe" or CommandLine contains @"cmd /c" or CommandLine contains @"wscript" or CommandLine contains @"mshta" or CommandLine contains @"rundll32" or CommandLine contains @"\Users\" or CommandLine contains @"\Temp\" or CommandLine contains @"\ProgramData\")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(CommandLine, 0, 500)), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

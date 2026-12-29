@@ -1,0 +1,43 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 7c39138c-8f5b-5b73-9e1b-93a06dc58f04
+name: 'Windows: new service with a program copied into the Windows folder'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: A new service runs a single program placed directly in the Windows or System32 folder. PsExec and similar tools copy their program there.
+response: Ask who installed it. If nobody did, keep the program for analysis, delete the service and look for the computer it came from.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- Persistence
+- LateralMovement
+relevantTechniques:
+- T1543.003
+- T1569.002
+query: |
+  Event
+  | where EventLog == "System" and EventID in (7045)
+  | extend ImagePath = extract(@'<Data Name="ImagePath">([^<]*)</Data>', 1, EventData)
+  | extend ImagePath = replace_string(replace_string(replace_string(ImagePath, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (Source =~ @"Service Control Manager" and EventID == 7045 and ImagePath matches regex @"(?i)^""?([A-Z]:\\Windows|%SystemRoot%|%windir%)\\(System32\\)?[^\\ ]+\.exe") and not(ImagePath contains @"\svchost.exe" or ImagePath contains @"\msiexec.exe" or ImagePath contains @"\lsass.exe" or ImagePath contains @"\spoolsv.exe" or ImagePath contains @"\dllhost.exe" or ImagePath contains @"\SearchIndexer.exe" or ImagePath contains @"\cmd.exe" or ImagePath contains @"\powershell.exe" or ImagePath contains @"\rundll32.exe")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(ImagePath, 0, 500)), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

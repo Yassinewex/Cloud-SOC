@@ -1,0 +1,42 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 01f1d812-cbf6-5006-a745-57d362fe77ac
+name: 'Windows: windows backups deleted'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A command deletes the shadow copies or the recovery options of Windows. Ransomware does it just before it encrypts the files.
+response: Disconnect the computer from the network now. Do not turn it off.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+relevantTechniques:
+- T1490
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (1)
+  | extend CommandLine = extract(@'<Data Name="CommandLine">([^<]*)</Data>', 1, EventData)
+  | extend CommandLine = replace_string(replace_string(replace_string(CommandLine, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend Image = extract(@'<Data Name="Image">([^<]*)</Data>', 1, EventData)
+  | extend Image = replace_string(replace_string(replace_string(Image, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (Image endswith @"\vssadmin.exe" and (CommandLine contains @"delete" and CommandLine contains @"shadows")) or (Image endswith @"\wmic.exe" and (CommandLine contains @"shadowcopy" and CommandLine contains @"delete")) or (Image endswith @"\wbadmin.exe" and (CommandLine contains @"delete" and CommandLine contains @"catalog")) or (Image endswith @"\bcdedit.exe" and CommandLine contains @"recoveryenabled")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(CommandLine, 0, 500)), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

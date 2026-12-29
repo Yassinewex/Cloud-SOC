@@ -1,0 +1,41 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 56f9a407-c13b-5f1a-a319-4e4b40adc3df
+name: 'Windows: password guessing on one account'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: Many wrong passwords for the same account in a few minutes.
+response: Check where the attempts come from and whether one of them worked (event 4624). Block the address and change the password if it did.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1110.001
+query: |
+  Event
+  | where EventLog == "Security" and EventID in (4625)
+  | extend TargetUserName = extract(@'<Data Name="TargetUserName">([^<]*)</Data>', 1, EventData)
+  | extend TargetUserName = replace_string(replace_string(replace_string(TargetUserName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where EventID == 4625
+  | extend TargetUserName = tolower(TargetUserName)
+  | sort by TargetUserName asc, TimeGenerated asc
+  | where prev(TargetUserName, 5) =~ TargetUserName and TimeGenerated - prev(TimeGenerated, 5) <= 5m
+  | summarize TimeGenerated = min(TimeGenerated), Host = take_any(Computer) by User = TargetUserName, Period = bin(TimeGenerated, 1h)
+  | project TimeGenerated, Host, User
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

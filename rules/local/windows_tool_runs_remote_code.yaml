@@ -1,0 +1,44 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 81846b9e-c0ed-59c6-8c5e-c4f5f6a908a4
+name: 'Windows: windows tool used to run outside code'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A program that comes with Windows (mshta, regsvr32, wmic) is given a web address or a script. It is trusted, so it passes simple filters.
+response: Read the address in the command line, block it, and look at what the tool started.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1218.005
+- T1218.010
+- T1220
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (1)
+  | extend CommandLine = extract(@'<Data Name="CommandLine">([^<]*)</Data>', 1, EventData)
+  | extend CommandLine = replace_string(replace_string(replace_string(CommandLine, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend Image = extract(@'<Data Name="Image">([^<]*)</Data>', 1, EventData)
+  | extend Image = replace_string(replace_string(replace_string(Image, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (Image endswith @"\mshta.exe" and (CommandLine contains @"http:" or CommandLine contains @"https:" or CommandLine contains @"javascript:" or CommandLine contains @"vbscript:" or CommandLine contains @".hta")) or (Image endswith @"\regsvr32.exe" and CommandLine contains @"scrobj") or ((Image endswith @"\wmic.exe" and CommandLine contains @"format:") and (CommandLine contains @"http:" or CommandLine contains @"https:" or CommandLine contains @".xsl"))
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(CommandLine, 0, 500)), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

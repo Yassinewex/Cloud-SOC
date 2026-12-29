@@ -1,0 +1,45 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 4e03b4e9-d01f-53b4-94aa-8fd9166c2a64
+name: 'Windows: trusted Windows tool runs an unknown file'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: InstallUtil, CMSTP, the control panel, MSBuild or Register-CimProvider is used to run a file. The program is signed by Microsoft, so simple filters let it pass.
+response: Keep the file named in the command line for analysis, and find who put it there.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1218.002
+- T1218.003
+- T1218.004
+- T1127.001
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (1)
+  | extend CommandLine = extract(@'<Data Name="CommandLine">([^<]*)</Data>', 1, EventData)
+  | extend CommandLine = replace_string(replace_string(replace_string(CommandLine, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend Image = extract(@'<Data Name="Image">([^<]*)</Data>', 1, EventData)
+  | extend Image = replace_string(replace_string(replace_string(Image, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (Image endswith @"\InstallUtil.exe" and (CommandLine contains @"/logfile=" or CommandLine contains @"/U")) or (Image endswith @"\cmstp.exe" and CommandLine contains @".inf") or (Image endswith @"\Register-CimProvider.exe" and CommandLine contains @"-path") or ((((Image endswith @"\control.exe" or Image endswith @"\rundll32.exe") and CommandLine contains @".cpl") or Image endswith @"\MSBuild.exe") and (CommandLine contains @"\Users\" or CommandLine contains @"\Temp\" or CommandLine contains @"\ProgramData\"))
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(CommandLine, 0, 500)), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

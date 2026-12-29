@@ -1,0 +1,47 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 069bc16d-7693-516c-ad27-af1afcec21e5
+name: 'Windows: scheduled task written with a command'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: A task that runs a command line was created or changed, on this computer or from another one. It also sees tasks made without schtasks.exe.
+response: Read the action of the task. Compare an existing Windows task with the same task on a healthy computer.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- Execution
+relevantTechniques:
+- T1053.005
+query: |
+  Event
+  | where EventLog == "Security" and EventID in (4698, 4702)
+  | extend SubjectUserName = extract(@'<Data Name="SubjectUserName">([^<]*)</Data>', 1, EventData)
+  | extend SubjectUserName = replace_string(replace_string(replace_string(SubjectUserName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend TargetUserName = extract(@'<Data Name="TargetUserName">([^<]*)</Data>', 1, EventData)
+  | extend TargetUserName = replace_string(replace_string(replace_string(TargetUserName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend TaskContent = extract(@'<Data Name="TaskContent">([^<]*)</Data>', 1, EventData)
+  | extend TaskContent = replace_string(replace_string(replace_string(TaskContent, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend TaskContentNew = extract(@'<Data Name="TaskContentNew">([^<]*)</Data>', 1, EventData)
+  | extend TaskContentNew = replace_string(replace_string(replace_string(TaskContentNew, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (EventID == 4698 and (TaskContent contains @"powershell" or TaskContent contains @"cmd.exe" or TaskContent contains @"mshta" or TaskContent contains @"wscript" or TaskContent contains @"rundll32" or TaskContent contains @"\Users\" or TaskContent contains @"\ProgramData\")) or (EventID == 4702 and (TaskContentNew contains @"powershell" or TaskContentNew contains @"cmd.exe" or TaskContentNew contains @"mshta" or TaskContentNew contains @"wscript" or TaskContentNew contains @"\Users\" or TaskContentNew contains @"\ProgramData\"))
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(""), User = take_any(coalesce(TargetUserName, User, SubjectUserName, "")) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

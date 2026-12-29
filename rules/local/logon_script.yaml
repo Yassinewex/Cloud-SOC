@@ -1,0 +1,40 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 57be53a8-b942-5acd-a3ed-af7b7ff289d7
+name: 'Windows: script added to the user''s sign-in'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A registry value starts a script each time the user signs in. Almost nobody uses this value today.
+response: Read the script, then delete the value.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+relevantTechniques:
+- T1037.001
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (13)
+  | extend TargetObject = extract(@'<Data Name="TargetObject">([^<]*)</Data>', 1, EventData)
+  | extend TargetObject = replace_string(replace_string(replace_string(TargetObject, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where TargetObject endswith @"\Environment\UserInitMprLogonScript"
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(TargetObject, 0, 500)), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

@@ -1,0 +1,44 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: fd9f7cc9-013a-5986-8f71-ac5a8ba13e37
+name: 'Windows: document or script file starts a command line'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: Word, Excel, Outlook or a script file starts PowerShell or cmd. This is what a bad attachment does when someone opens it.
+response: Isolate the computer, find the email that brought the file and delete it from the other mailboxes.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Execution
+relevantTechniques:
+- T1566.001
+- T1204.002
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (1)
+  | extend Image = extract(@'<Data Name="Image">([^<]*)</Data>', 1, EventData)
+  | extend Image = replace_string(replace_string(replace_string(Image, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend ParentImage = extract(@'<Data Name="ParentImage">([^<]*)</Data>', 1, EventData)
+  | extend ParentImage = replace_string(replace_string(replace_string(ParentImage, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (ParentImage endswith @"\winword.exe" or ParentImage endswith @"\excel.exe" or ParentImage endswith @"\powerpnt.exe" or ParentImage endswith @"\outlook.exe" or ParentImage endswith @"\onenote.exe" or ParentImage endswith @"\wscript.exe" or ParentImage endswith @"\cscript.exe" or ParentImage endswith @"\mshta.exe" or ParentImage endswith @"\hh.exe") and (Image endswith @"\powershell.exe" or Image endswith @"\pwsh.exe" or Image endswith @"\cmd.exe" or Image endswith @"\rundll32.exe" or Image endswith @"\regsvr32.exe")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(""), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

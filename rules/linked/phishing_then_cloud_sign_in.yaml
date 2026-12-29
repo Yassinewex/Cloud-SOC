@@ -1,0 +1,49 @@
+id: d1120597-0ee2-5751-b857-efded544e1dd
+name: Phishing link opened, then sign-in from an unknown address
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A user opened a phishing link on their computer. In the following day, their cloud account was used from an address that it had never used before. The password was probably stolen.
+response: This is an incident, not a doubt. Close the sessions, change the password, then follow this address in every log.
+requiredDataConnectors:
+  - connectorId: WindowsEventsAMA
+    dataTypes: [Event]
+  - connectorId: AzureActiveDirectory
+    dataTypes: [SigninLogs]
+queryFrequency: 1h
+queryPeriod: 14d
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [InitialAccess, CredentialAccess]
+relevantTechniques: [T1566.002, T1078.004]
+query: |
+  let Sites = _GetWatchlist("PhishingIndicators") | where Kind == "domain" | distinct Site = tolower(tostring(Value));
+  let Clicks = Event
+      | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID == 22
+      | extend Site = tolower(extract(@'Name="QueryName">([^<]+)<', 1, EventData)), WindowsUser = extract(@'Name="User">([^<]+)<', 1, EventData)
+      | where Site in (Sites);
+  let Known = SigninLogs
+      | where ResultType == "0"
+      | summarize FirstSeen = min(TimeGenerated) by UserPrincipalName, IPAddress;
+  Clicks
+  | extend Name = tolower(tostring(split(WindowsUser, "\\")[-1]))
+  | summarize ClickTime = min(TimeGenerated) by Name, Computer, Site
+  | join kind=inner (SigninLogs | where ResultType == "0" | extend Name = tolower(tostring(split(UserPrincipalName, "@")[0]))) on Name
+  | where TimeGenerated between (ClickTime .. 1d) and TimeGenerated > ago(1h)
+  | join kind=inner Known on UserPrincipalName, IPAddress
+  | where FirstSeen >= ClickTime
+  | summarize SignInTime = min(TimeGenerated), Applications = make_set(AppDisplayName, 10) by Account = UserPrincipalName, IP = IPAddress, Location, Host = Computer, Site, ClickTime
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP
+  - entityType: Host
+    fieldMappings:
+      - identifier: HostName
+        columnName: Host

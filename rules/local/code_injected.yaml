@@ -1,0 +1,41 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: 9f8c148a-eee8-5ed1-ab06-f2411a95d374
+name: 'Windows: code injected into another program'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A program starts a thread inside another one, to hide behind a trusted name.
+response: Keep a copy of the memory of the target program, then isolate the computer.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- PrivilegeEscalation
+relevantTechniques:
+- T1055
+query: |
+  Event
+  | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID in (8)
+  | extend SourceImage = extract(@'<Data Name="SourceImage">([^<]*)</Data>', 1, EventData)
+  | extend SourceImage = replace_string(replace_string(replace_string(SourceImage, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (SourceImage endswith @"\powershell.exe" or SourceImage endswith @"\pwsh.exe" or SourceImage endswith @"\rundll32.exe" or SourceImage endswith @"\mavinject.exe" or SourceImage endswith @"\wuauclt.exe" or SourceImage endswith @"\wscript.exe" or SourceImage endswith @"\cscript.exe" or SourceImage endswith @"\mshta.exe" or SourceImage endswith @"\msbuild.exe") or (SourceImage contains @"\Users\" or SourceImage contains @"\Temp\" or SourceImage contains @"\ProgramData\")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(""), User = take_any(User) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

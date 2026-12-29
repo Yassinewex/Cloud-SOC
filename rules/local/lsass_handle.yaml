@@ -1,0 +1,50 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: aee30ed0-cb7f-5b42-8f3e-cf90a4304288
+name: 'Windows: lSASS opened by an unknown program (Security log)'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A program outside the usual folders opens LSASS, the process that keeps passwords in memory. This works without Sysmon.
+response: Isolate the computer. Change the passwords of every account that was signed in on it.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1003.001
+query: |
+  Event
+  | where EventLog == "Security" and EventID in (4656)
+  | extend AccessMask = extract(@'<Data Name="AccessMask">([^<]*)</Data>', 1, EventData)
+  | extend AccessMask = replace_string(replace_string(replace_string(AccessMask, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend ObjectName = extract(@'<Data Name="ObjectName">([^<]*)</Data>', 1, EventData)
+  | extend ObjectName = replace_string(replace_string(replace_string(ObjectName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend ObjectType = extract(@'<Data Name="ObjectType">([^<]*)</Data>', 1, EventData)
+  | extend ObjectType = replace_string(replace_string(replace_string(ObjectType, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend ProcessName = extract(@'<Data Name="ProcessName">([^<]*)</Data>', 1, EventData)
+  | extend ProcessName = replace_string(replace_string(replace_string(ProcessName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend SubjectUserName = extract(@'<Data Name="SubjectUserName">([^<]*)</Data>', 1, EventData)
+  | extend SubjectUserName = replace_string(replace_string(replace_string(SubjectUserName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend TargetUserName = extract(@'<Data Name="TargetUserName">([^<]*)</Data>', 1, EventData)
+  | extend TargetUserName = replace_string(replace_string(replace_string(TargetUserName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (EventID == 4656 and ObjectType =~ @"Process" and ObjectName endswith @"\lsass.exe" and (AccessMask =~ @"0x1010" or AccessMask =~ @"0x1410" or AccessMask =~ @"0x1438" or AccessMask =~ @"0x143a" or AccessMask =~ @"0x43a" or AccessMask =~ @"0x1f0fff" or AccessMask =~ @"0x1f1fff" or AccessMask =~ @"0x1f2fff" or AccessMask =~ @"0x1f3fff" or AccessMask =~ @"0x1fffff")) and not(ProcessName startswith @"C:\Windows\System32\" or ProcessName startswith @"C:\Program Files\" or ProcessName startswith @"C:\Program Files (x86)\" or ProcessName startswith @"C:\ProgramData\Microsoft\Windows Defender\")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(substring(ObjectName, 0, 500)), User = take_any(coalesce(TargetUserName, User, SubjectUserName, "")) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

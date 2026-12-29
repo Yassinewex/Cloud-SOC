@@ -1,0 +1,44 @@
+# Written by cloudsoc/sigma.py from the rule of the same name in https://github.com/Yassinewex/Detection-Lab
+id: be437be2-9a6f-5cf1-9709-2939031b3a54
+name: 'Windows: password data copied from the domain controller (DCSync)'
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: An account that is not a domain controller asks to copy the passwords of the domain.
+response: Treat the domain as compromised. Disable the account, isolate its computer and reset krbtgt twice.
+requiredDataConnectors:
+- connectorId: WindowsEventsAMA
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1003.006
+query: |
+  Event
+  | where EventLog == "Security" and EventID in (4662)
+  | extend Properties = extract(@'<Data Name="Properties">([^<]*)</Data>', 1, EventData)
+  | extend Properties = replace_string(replace_string(replace_string(Properties, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend SubjectUserName = extract(@'<Data Name="SubjectUserName">([^<]*)</Data>', 1, EventData)
+  | extend SubjectUserName = replace_string(replace_string(replace_string(SubjectUserName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend TargetUserName = extract(@'<Data Name="TargetUserName">([^<]*)</Data>', 1, EventData)
+  | extend TargetUserName = replace_string(replace_string(replace_string(TargetUserName, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | extend User = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+  | extend User = replace_string(replace_string(replace_string(User, "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+  | where (EventID == 4662 and (Properties contains @"1131f6aa-9c07-11d1-f79f-00c04fc2dcd2" or Properties contains @"1131f6ad-9c07-11d1-f79f-00c04fc2dcd2" or Properties contains @"89e95b76-444d-4c62-991a-0facbeda640c")) and not(SubjectUserName endswith @"$" or SubjectUserName startswith @"MSOL_")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Proof = take_any(""), User = take_any(coalesce(TargetUserName, User, SubjectUserName, "")) by Host = Computer, bin(TimeGenerated, 5m)
+  | project TimeGenerated, Host, User, Events, Proof
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Host
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: User

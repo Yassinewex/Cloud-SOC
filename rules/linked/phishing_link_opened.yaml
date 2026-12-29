@@ -1,0 +1,34 @@
+id: e2db56f0-5a55-592b-a3ea-e2cbf01f2dea
+name: Phishing link opened on a computer
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A computer of the company opened a site named in a phishing email. The list of sites comes from Phishing-Analyzer.
+response: Ask the user what they typed on the page. Change their password and close their sessions.
+requiredDataConnectors:
+  - connectorId: WindowsEventsAMA
+    dataTypes: [Event]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [InitialAccess]
+relevantTechniques: [T1566.002]
+query: |
+  let Sites = _GetWatchlist("PhishingIndicators") | where Kind == "domain" | distinct Site = tolower(tostring(Value));
+  let Clicks = Event
+      | where EventLog == "Microsoft-Windows-Sysmon/Operational" and EventID == 22
+      | extend Site = tolower(extract(@'Name="QueryName">([^<]+)<', 1, EventData)), WindowsUser = extract(@'Name="User">([^<]+)<', 1, EventData)
+      | where Site in (Sites);
+  Clicks
+  | summarize TimeGenerated = min(TimeGenerated), Lookups = count() by Host = Computer, WindowsUser, Site
+entityMappings:
+  - entityType: Host
+    fieldMappings:
+      - identifier: HostName
+        columnName: Host
+  - entityType: DNS
+    fieldMappings:
+      - identifier: DomainName
+        columnName: Site
