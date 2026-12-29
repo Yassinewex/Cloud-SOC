@@ -1,0 +1,114 @@
+name: tests
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code:
+    name: Code and files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: pytest
+
+  azure:
+    name: Azure templates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compile, a warning is an error
+        run: |
+          bicep --version
+          for file in infra/main.bicep infra/main.bicepparam; do
+            case $file in
+              *param) bicep build-params $file --stdout > /tmp/out.json 2> /tmp/messages ;;
+              *) bicep build $file --stdout > /tmp/out.json 2> /tmp/messages ;;
+            esac
+            cat /tmp/messages
+            if grep -E "Warning|Error" /tmp/messages; then exit 1; fi
+          done
+      - name: Security rules of Microsoft (PSRule for Azure)
+        shell: pwsh
+        run: |
+          Install-Module PSRule.Rules.Azure -Force
+          Assert-PSRule -Module PSRule.Rules.Azure -InputPath infra/ -Format File -Outcome Fail, Error, Pass
+
+  engine:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Attack on the company
+            command: demo --strict --report report.html
+          - name: Ordinary work, first week
+            command: ordinary --part 1/2
+          - name: Ordinary work, second week
+            command: ordinary --part 2/2
+          - name: Attacks recorded by others
+            command: recorded --minimum 43 --json recorded.json
+          - name: Every query is accepted
+            command: check --queries
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m cloudsoc ${{ matrix.command }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            report.html
+            recorded.json
+          if-no-files-found: ignore
+
+  together:
+    name: All the projects together
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: Yassinewex/Phishing-Analyzer
+          path: phishing-analyzer
+      - uses: actions/checkout@v7
+        with:
+          repository: Yassinewex/Detection-Lab
+          ref: 52a91eb6937678e213b58429552e4c9b445793df
+          path: detection-lab
+      - uses: actions/checkout@v7
+        with:
+          repository: Yassinewex/SOC
+          path: soc
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt -r phishing-analyzer/requirements.txt -r detection-lab/requirements.txt -r soc/requirements.txt
+      - name: The Windows rules are the translation of Detection-Lab
+        run: |
+          python -m cloudsoc translate detection-lab
+          git diff --exit-code -- rules infra docs
+      - run: python tests/together.py phishing-analyzer detection-lab soc
