@@ -1,0 +1,22 @@
+# Checks of Microsoft on the Azure templates: https://azure.github.io/PSRule.Rules.Azure/
+configuration:
+  AZURE_BICEP_FILE_EXPANSION: false
+  AZURE_BICEP_PARAMS_FILE_EXPANSION: true
+
+input:
+  pathIgnore:
+    - '**'
+    - '!infra/main.bicepparam'
+
+rule:
+  exclude:
+    # A copy of the logs in a second region doubles the price. Too much for a small company
+    - Azure.Log.Replication
+
+suppression:
+  # A watchlist cannot have tags
+  Azure.Resource.UseTags:
+    - PhishingIndicators
+
+output:
+  culture: ['en-US']
