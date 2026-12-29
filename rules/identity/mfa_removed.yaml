@@ -1,0 +1,32 @@
+id: 6039a189-c03c-5f4f-b107-806f587b1e03
+name: MFA removed from an account
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: MFA was switched off for a user. From now on, the password alone is enough.
+response: Turn MFA on again now. Ask the administrator who did it, then read the sign-ins of the user.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [AuditLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [DefenseEvasion, Persistence]
+relevantTechniques: [T1556.006]
+query: |
+  AuditLogs
+  | where Result =~ "success"
+  | where OperationName in~ ("Disable Strong Authentication", "User deleted security info", "Admin deleted security info")
+  | extend Account = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), IP = tostring(InitiatedBy.user.ipAddress)
+  | project TimeGenerated, Account, IP, Target = coalesce(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName)), Operation = OperationName
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

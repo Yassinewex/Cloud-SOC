@@ -1,0 +1,38 @@
+id: af41b073-bbd9-5ce4-a3dd-c4e20d4079f9
+name: Many resources deleted
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: One account deletes several resources in a few minutes. This can be an attacker who destroys everything, or a script with a mistake.
+response: "Close the sessions of the account. Restore what can be restored: Key Vault and storage keep deleted items for some days."
+requiredDataConnectors:
+  - connectorId: AzureActivity
+    dataTypes: [AzureActivity]
+queryFrequency: 1h
+queryPeriod: 2h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Impact]
+relevantTechniques: [T1485]
+query: |
+  AzureActivity
+  | where OperationNameValue endswith "/DELETE" and ActivityStatusValue in~ ("Success", "Succeeded")
+  // Two rows of windows, half a window apart: a burst is never cut in two
+  | mv-expand Window = pack_array(bin(TimeGenerated, 30m), bin(TimeGenerated + 15m, 30m) - 15m) to typeof(datetime)
+  | summarize Resources = dcount(_ResourceId), Names = make_set(_ResourceId, 20), Resource = take_any(_ResourceId), StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by Account = Caller, IP = CallerIpAddress, Window
+  | where Resources >= 5 and EndTime > ago(1h)
+  | summarize arg_max(Resources, StartTime, EndTime, Names, Resource) by Account, IP
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP
+  - entityType: AzureResource
+    fieldMappings:
+      - identifier: ResourceId
+        columnName: Resource

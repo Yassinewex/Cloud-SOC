@@ -1,0 +1,36 @@
+id: 472efb8c-bbdb-52bd-a6b5-fa00a80b7edc
+name: Application allowed to read data
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: "A user, or an administrator for everybody, allowed an application to read their data. Attackers publish false applications for this: no password is needed, and MFA does not help."
+response: "Open the application in Entra ID: who published it, and what can it read? If it is unknown, remove the consent and delete the application. If Microsoft blocked it, warn the user."
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [AuditLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [CredentialAccess, InitialAccess]
+relevantTechniques: [T1528]
+query: |
+  AuditLogs
+  | where OperationName =~ "Consent to application"
+  | extend Account = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), IP = tostring(InitiatedBy.user.ipAddress)
+  | mv-expand Change = TargetResources[0].modifiedProperties to typeof(dynamic)
+  | summarize ForEverybody = max(toint(tostring(Change.displayName) == "ConsentContext.IsAdminConsent" and tostring(Change.newValue) has "True")) == 1, Reason = take_any(ResultReason) by TimeGenerated, Account, IP, Application = tostring(TargetResources[0].displayName), Result
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP
+  - entityType: CloudApplication
+    fieldMappings:
+      - identifier: Name
+        columnName: Application

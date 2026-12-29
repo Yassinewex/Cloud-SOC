@@ -1,0 +1,31 @@
+id: 4f45ba48-45c0-53cb-8d4d-125770784c8e
+name: Files read without any sign-in
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: Someone outside read files of the storage without giving a name or a key. The container is public.
+response: Close public access on the storage account. List what was read, and tell the owner of the data.
+requiredDataConnectors:
+  - connectorId: AzureStorageAccount
+    dataTypes: [StorageBlobLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Exfiltration, Collection]
+relevantTechniques: [T1530]
+query: |
+  StorageBlobLogs
+  | where AuthenticationType =~ "Anonymous" and StatusCode == "200" and OperationName in ("GetBlob", "ListBlobs", "GetBlobProperties")
+  | extend IP = tostring(split(CallerIpAddress, ":")[0])
+  | summarize Files = dcountif(ObjectKey, OperationName == "GetBlob"), Listed = countif(OperationName == "ListBlobs"), Bytes = sum(ResponseBodySize), StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by IP, Storage = AccountName, Resource = _ResourceId
+entityMappings:
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP
+  - entityType: AzureResource
+    fieldMappings:
+      - identifier: ResourceId
+        columnName: Resource

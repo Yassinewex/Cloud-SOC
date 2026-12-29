@@ -1,0 +1,35 @@
+id: 33a99434-85db-5836-8777-3d44baa99370
+name: Account linked to another identity
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: The hidden identifier that links a cloud account to a local account was changed by hand, or a guest became a member. Both can give an outsider the rights of an employee.
+response: Put the old value back. Treat the administrator account that did it as stolen until they confirm.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [AuditLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Persistence, PrivilegeEscalation]
+relevantTechniques: [T1098]
+query: |
+  AuditLogs
+  | where OperationName =~ "Update user" and Result =~ "success"
+  | where isnotempty(tostring(InitiatedBy.user.userPrincipalName))
+  | extend Account = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), IP = tostring(InitiatedBy.user.ipAddress)
+  | mv-expand Change = TargetResources[0].modifiedProperties to typeof(dynamic)
+  | extend Property = tostring(Change.displayName), Old = tostring(Change.oldValue), New = tostring(Change.newValue)
+  | where (Property == "SourceAnchor" and New !in ("", "[]", '""')) or (Property == "UserType" and Old has "Guest" and New has "Member")
+  | project TimeGenerated, Account, IP, Target = tostring(TargetResources[0].userPrincipalName), Property, Old, New
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

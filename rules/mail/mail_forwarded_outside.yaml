@@ -1,0 +1,34 @@
+id: 87e31c53-4fc6-5ce2-8b05-dfb410ccce7e
+name: Mailbox or company emails sent elsewhere
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A setting now sends a copy of the emails of a user, or of the whole company, to another address.
+response: Remove the forwarding. Ask the administrator, then close the sessions of the account that did it.
+requiredDataConnectors:
+  - connectorId: Office365
+    dataTypes: [OfficeActivity]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Collection, Exfiltration]
+relevantTechniques: [T1114.003]
+query: |
+  OfficeActivity
+  | where Operation in~ ("Set-Mailbox", "New-TransportRule", "Set-TransportRule")
+  | extend Given = parse_json(Parameters)
+  | mv-apply P = Given on (summarize Values = make_bag(bag_pack(tostring(P.Name), tostring(P.Value))))
+  | extend Forward = strcat_delim(" ", tostring(Values.ForwardingSmtpAddress), tostring(Values.ForwardingAddress), tostring(Values.BlindCopyTo), tostring(Values.RedirectMessageTo), tostring(Values.CopyTo), tostring(Values.AddToRecipients))
+  | where isnotempty(trim(@"\s+", Forward))
+  | project TimeGenerated, Account = UserId, IP = extract(@"^\[?([0-9a-fA-F\.:]+?)\]?(:\d+)?$", 1, ClientIP), Operation, Target = tostring(Values.Identity), Forward = trim(@"\s+", Forward)
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

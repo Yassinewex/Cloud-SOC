@@ -1,0 +1,48 @@
+id: ecde6d8d-56ad-5643-bc48-2b84fddaef99
+name: Application asks for a powerful permission
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: A powerful permission was added to the list that an application asks for. Nothing is given yet, it still needs the consent of an administrator. This is the step before.
+response: Ask the owner of the application why it is needed, before anybody accepts it.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [AuditLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [PrivilegeEscalation, Persistence]
+relevantTechniques: [T1098.003]
+query: |
+  let Dangerous = datatable(PermissionId:string, Permission:string) [
+      "9e3f62cf-ca93-4989-b6ce-bf83c28f9fe8", "RoleManagement.ReadWrite.Directory",
+      "06b708a9-e830-4db3-a914-8e69da51d44f", "AppRoleAssignment.ReadWrite.All",
+      "1bfefb4e-e0b5-418b-a88f-73c46d2cc8e9", "Application.ReadWrite.All",
+      "19dbc75e-c2e2-444c-a770-ec69d8559fc7", "Directory.ReadWrite.All",
+      "810c84a8-4a9e-49e6-bf7d-12d183f40d01", "Mail.Read",
+      "e2a3a72e-5f79-4c64-b1b1-878b674786c9", "Mail.ReadWrite",
+      "dc890d15-9560-4a4c-9b7f-a736ec74ec40", "full_access_as_app"];
+  AuditLogs
+  | where OperationName startswith "Update application" and Result =~ "success"
+  | extend Account = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), IP = tostring(InitiatedBy.user.ipAddress)
+  | mv-expand Change = TargetResources[0].modifiedProperties to typeof(dynamic)
+  | where tostring(Change.displayName) == "RequiredResourceAccess"
+  | extend Old = tostring(Change.oldValue), New = tostring(Change.newValue), Join = 1
+  | join kind=inner (Dangerous | extend Join = 1) on Join
+  | where New contains PermissionId and not(Old contains PermissionId)
+  | summarize Permissions = make_set(Permission) by TimeGenerated, Account, IP, Application = tostring(TargetResources[0].displayName)
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP
+  - entityType: CloudApplication
+    fieldMappings:
+      - identifier: Name
+        columnName: Application

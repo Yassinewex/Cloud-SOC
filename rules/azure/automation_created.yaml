@@ -1,0 +1,36 @@
+id: 93b1d7e9-a821-5f02-b5d9-0aa50c70dc46
+name: New automatic task in Azure
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Low
+description: An automation account, a script or a web address that starts it was created. It can keep acting after the attacker has lost the account.
+response: Read the script. If nobody knows it, delete it and look at what the account created around the same time.
+requiredDataConnectors:
+  - connectorId: AzureActivity
+    dataTypes: [AzureActivity]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Persistence, Execution]
+relevantTechniques: [T1648]
+query: |
+  AzureActivity
+  | where OperationNameValue has "MICROSOFT.AUTOMATION/AUTOMATIONACCOUNTS" and OperationNameValue endswith "/WRITE"
+  | where ActivityStatusValue in~ ("Success", "Succeeded", "Start", "Started", "Accept", "Accepted")
+  | summarize TimeGenerated = min(TimeGenerated), Operations = make_set(OperationNameValue, 10), Resource = take_any(_ResourceId) by Account = Caller, IP = CallerIpAddress, bin(TimeGenerated, 1h)
+  | project TimeGenerated, Account, IP, Operations, Resource
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP
+  - entityType: AzureResource
+    fieldMappings:
+      - identifier: ResourceId
+        columnName: Resource

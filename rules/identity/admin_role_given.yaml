@@ -1,0 +1,38 @@
+id: dcc67275-aac5-5bd6-a545-f72d84c2ad92
+name: Powerful role given
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: An account or an application receives a role that can control the whole organisation, such as Global Administrator.
+response: Ask the person who gave the role. If they did not do it, remove the role, then treat both accounts as stolen.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [AuditLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [PrivilegeEscalation, Persistence]
+relevantTechniques: [T1098.003]
+query: |
+  let Powerful = dynamic(["Global Administrator", "Company Administrator", "Privileged Role Administrator", "Privileged Authentication Administrator", "Security Administrator", "Conditional Access Administrator", "Exchange Administrator", "SharePoint Administrator", "User Administrator", "Authentication Administrator", "Application Administrator", "Cloud Application Administrator", "Hybrid Identity Administrator", "Intune Administrator", "Helpdesk Administrator"]);
+  AuditLogs
+  | where OperationName startswith "Add" and OperationName contains "member to role" and Result =~ "success"
+  | extend Account = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), IP = tostring(InitiatedBy.user.ipAddress)
+  | mv-expand Target = TargetResources
+  | extend Name = coalesce(tostring(Target.userPrincipalName), tostring(Target.displayName)), Kind = tostring(Target.type)
+  | mv-expand Change = Target.modifiedProperties to typeof(dynamic)
+  | extend Role = trim('"', tostring(Change.newValue))
+  | extend Role = iff(tostring(Change.displayName) == "Role.DisplayName", Role, iff(Kind == "Role", Name, ""))
+  | where Role in~ (Powerful)
+  | summarize TimeGenerated = min(TimeGenerated), Receives = take_anyif(Name, Kind in ("User", "ServicePrincipal", "Group")) by CorrelationId, Account, IP, Role, OperationName
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

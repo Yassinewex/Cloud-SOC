@@ -1,0 +1,39 @@
+id: c4263212-82f8-54f3-87ac-b020f175505d
+name: Control of the subscription given
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: Someone received the Owner or User Access Administrator role in Azure, or a global administrator took control of every subscription.
+response: Ask the person who gave it. If they did not, remove the role assignment and close their sessions.
+requiredDataConnectors:
+  - connectorId: AzureActivity
+    dataTypes: [AzureActivity]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [PrivilegeEscalation, Persistence]
+relevantTechniques: [T1098.003]
+query: |
+  AzureActivity
+  | where OperationNameValue in~ ("Microsoft.Authorization/roleAssignments/write", "Microsoft.Authorization/elevateAccess/action")
+  | where ActivityStatusValue in~ ("Success", "Succeeded", "Start", "Started", "Accept", "Accepted")
+  | extend Text = tolower(Properties)
+  | extend RoleId = extract(@"roledefinitions/([0-9a-f\-]{36})", 1, Text), Receives = extract(@'principalid[\\"]*:\s*[\\"]*([0-9a-f\-]{36})', 1, Text)
+  | extend Role = case(OperationNameValue has "elevateAccess", "User Access Administrator on everything", RoleId == "8e3af657-a8ff-443c-a75c-2fe8c4bcb635", "Owner", RoleId == "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9", "User Access Administrator", RoleId == "f58310d9-a9f6-439a-9e8d-f62e7b41a168", "Role Based Access Control Administrator", "")
+  | where isnotempty(Role)
+  | summarize TimeGenerated = min(TimeGenerated), Receives = take_anyif(Receives, isnotempty(Receives)), Resource = take_any(_ResourceId) by CorrelationId, Account = Caller, IP = CallerIpAddress, Role
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP
+  - entityType: AzureResource
+    fieldMappings:
+      - identifier: ResourceId
+        columnName: Resource

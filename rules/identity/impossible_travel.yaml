@@ -1,0 +1,43 @@
+id: 9875f840-9c4a-5082-8fac-5f7f51b815d0
+name: Two distant places in too little time
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: The same account enters from two distant places, faster than a plane could fly between them.
+response: Ask the user where they are, and if they use a VPN. If the second place is not theirs, close the sessions and change the password.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [SigninLogs]
+queryFrequency: 1h
+queryPeriod: 1d
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [InitialAccess]
+relevantTechniques: [T1078.004]
+query: |
+  SigninLogs
+  | where ResultType == "0"
+  | extend Latitude = toreal(LocationDetails.geoCoordinates.latitude), Longitude = toreal(LocationDetails.geoCoordinates.longitude)
+  | where isnotnull(Latitude) and isnotnull(Longitude)
+  | project TimeGenerated, UserPrincipalName, IPAddress, Location, Latitude, Longitude, AppDisplayName
+  | sort by UserPrincipalName asc, TimeGenerated asc
+  | extend SameUser = prev(UserPrincipalName) == UserPrincipalName, FromTime = prev(TimeGenerated), FromIP = prev(IPAddress), FromLocation = prev(Location), FromLatitude = prev(Latitude), FromLongitude = prev(Longitude)
+  | where SameUser and FromIP != IPAddress
+  | extend Kilometers = round(geo_distance_2points(FromLongitude, FromLatitude, Longitude, Latitude) / 1000), Hours = (TimeGenerated - FromTime) / 1h
+  // Inside one country, the place of an address is often wrong by some hundred kilometers
+  | where Kilometers > iff(Location == FromLocation, 1500, 500) and Kilometers > 900 * Hours
+  // The way back of the same jump is not a second alert
+  | sort by UserPrincipalName asc, TimeGenerated asc
+  | extend WayBack = prev(UserPrincipalName) == UserPrincipalName and prev(Location) == FromLocation and prev(FromLocation) == Location
+  | where not(WayBack) and TimeGenerated > ago(1h)
+  | project TimeGenerated, Account = UserPrincipalName, IP = IPAddress, Location, FromTime, FromIP, FromLocation, Kilometers, Minutes = round(Hours * 60), Application = AppDisplayName
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

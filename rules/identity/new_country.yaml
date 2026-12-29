@@ -1,0 +1,35 @@
+id: 61408cf6-8e09-56c6-8ff8-43b22eeba24c
+name: Sign-in from a new country
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Low
+description: An account enters from a country that it has not used in the last two weeks.
+response: Often a holiday or a VPN. Look for a second alert on the same account before calling the user.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [SigninLogs]
+queryFrequency: 1h
+queryPeriod: 14d
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [InitialAccess]
+relevantTechniques: [T1078.004]
+query: |
+  let Known = SigninLogs
+      | where TimeGenerated < ago(1h) and ResultType == "0"
+      | summarize by UserPrincipalName, Location;
+  SigninLogs
+  | where TimeGenerated >= ago(1h) and ResultType == "0" and isnotempty(Location)
+  | join kind=leftanti Known on UserPrincipalName, Location
+  | join kind=inner (Known | summarize UsualCountries = make_set(Location, 10) by UserPrincipalName) on UserPrincipalName
+  | summarize TimeGenerated = min(TimeGenerated), Applications = make_set(AppDisplayName, 10) by Account = UserPrincipalName, IP = IPAddress, Location, tostring(UsualCountries)
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

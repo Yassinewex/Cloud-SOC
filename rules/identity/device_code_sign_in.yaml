@@ -1,0 +1,30 @@
+id: e715ca31-388b-5910-8f88-f9e5219c67a5
+name: Sign-in with a device code
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: "This sign-in is made for televisions and command lines. Attackers send the code by email: the user types it on the real Microsoft page, and the attacker is signed in."
+response: Ask the user if they typed a code, and where it came from. If they do not know, close the sessions. Block device codes with conditional access if nobody needs them.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [SigninLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [CredentialAccess, InitialAccess]
+relevantTechniques: [T1528]
+query: |
+  SigninLogs
+  | where AuthenticationProtocol =~ "deviceCode" and ResultType == "0"
+  | project TimeGenerated, Account = UserPrincipalName, IP = IPAddress, Location, Application = AppDisplayName, Resource = ResourceDisplayName
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

@@ -1,0 +1,36 @@
+id: 4ac7c5c1-e630-579a-9346-4b04a6c4feb2
+name: Command sent to a virtual machine from the portal
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: The Azure portal can run a script on a machine with full rights, without any password of that machine.
+response: Ask the administrator what they ran. If nobody knows, isolate the machine and read its events.
+requiredDataConnectors:
+  - connectorId: AzureActivity
+    dataTypes: [AzureActivity]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Execution, LateralMovement]
+relevantTechniques: [T1651]
+query: |
+  AzureActivity
+  | where OperationNameValue has_any ("MICROSOFT.COMPUTE/VIRTUALMACHINES/RUNCOMMAND/ACTION", "MICROSOFT.COMPUTE/VIRTUALMACHINES/RUNCOMMANDS/WRITE", "MICROSOFT.COMPUTE/VIRTUALMACHINES/EXTENSIONS/WRITE", "MICROSOFT.HYBRIDCOMPUTE/MACHINES/RUNCOMMANDS/WRITE")
+  | where OperationNameValue !has "EXTENSIONS" or _ResourceId has_any ("customscript", "vmaccess")
+  | where ActivityStatusValue in~ ("Success", "Succeeded", "Start", "Started", "Accept", "Accepted")
+  | summarize TimeGenerated = min(TimeGenerated), Resource = take_any(_ResourceId) by CorrelationId, Account = Caller, IP = CallerIpAddress, Operation = OperationNameValue
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP
+  - entityType: AzureResource
+    fieldMappings:
+      - identifier: ResourceId
+        columnName: Resource

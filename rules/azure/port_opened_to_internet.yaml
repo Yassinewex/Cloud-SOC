@@ -1,0 +1,44 @@
+id: db8467c5-ab91-577c-a760-eb7b3fe36338
+name: Remote access opened to the whole Internet
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A network rule lets any address reach the remote access port of a machine (RDP, SSH, WinRM) or every port. Robots find it in minutes.
+response: Close the rule. Look at the sign-ins on the machine since it was opened. Use Azure Bastion or a VPN instead.
+requiredDataConnectors:
+  - connectorId: AzureActivity
+    dataTypes: [AzureActivity]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [DefenseEvasion, Persistence]
+relevantTechniques: [T1562.007]
+query: |
+  AzureActivity
+  | where OperationNameValue =~ "Microsoft.Network/networkSecurityGroups/securityRules/write"
+  | where ActivityStatusValue in~ ("Success", "Succeeded", "Start", "Started", "Accept", "Accepted")
+  | extend Body = parse_json(tolower(tostring(parse_json(Properties).requestbody)))
+  | extend Rule = Body.properties
+  | where tostring(Rule.access) == "allow" and tostring(Rule.direction) == "inbound"
+  | extend Sources = array_concat(pack_array(tostring(Rule.sourceaddressprefix)), coalesce(Rule.sourceaddressprefixes, dynamic([]))), Ports = array_concat(pack_array(tostring(Rule.destinationportrange)), coalesce(Rule.destinationportranges, dynamic([])))
+  | where Sources has_any ("0.0.0.0/0", "internet", "any", "::/0") or set_has_element(Sources, "*")
+  | mv-expand Port = Ports to typeof(string)
+  | where isnotempty(Port)
+  | extend First = iff(Port == "*", 0, toint(split(Port, "-")[0])), Last = iff(Port == "*", 65535, toint(split(Port, "-")[-1]))
+  | where 22 between (First .. Last) or 3389 between (First .. Last) or 5985 between (First .. Last) or 5986 between (First .. Last)
+  | summarize TimeGenerated = min(TimeGenerated), OpenPorts = make_set(Port, 10), Resource = take_any(_ResourceId) by CorrelationId, Account = Caller, IP = CallerIpAddress
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP
+  - entityType: AzureResource
+    fieldMappings:
+      - identifier: ResourceId
+        columnName: Resource

@@ -1,0 +1,41 @@
+id: 7d0f6c1a-3a53-5b0f-8a07-91c1e4d2b0a6
+name: Mailbox opened to other people
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: Someone can now read the emails of another person, or everybody can read a folder. An attacker does this to keep reading after the password is changed.
+response: Ask the owner of the mailbox. If they did not want it, remove the permission and close the sessions of the account that gave it.
+requiredDataConnectors:
+  - connectorId: Office365
+    dataTypes: [OfficeActivity]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Collection, Persistence]
+relevantTechniques: [T1098.002, T1114.002]
+query: |
+  let ByCommand = OfficeActivity
+      | where Operation in~ ("Add-MailboxPermission", "Add-MailboxFolderPermission", "Set-MailboxFolderPermission", "Add-RecipientPermission")
+      | where UserId !startswith "NT AUTHORITY"
+      | mv-apply P = parse_json(Parameters) on (summarize Values = make_bag(bag_pack(tostring(P.Name), tostring(P.Value))))
+      | extend Reader = coalesce(tostring(Values.User), tostring(Values.Trustee)), Rights = tostring(Values.AccessRights), Mailbox = tostring(Values.Identity)
+      // A shared calendar is ordinary, except when it is open to everybody
+      | where Rights !in~ ("AvailabilityOnly", "LimitedDetails", "None") and (Mailbox !has "Calendar" or Reader in~ ("Default", "Anonymous", "Everyone"));
+  let ByOutlook = OfficeActivity
+      | where Operation in~ ("AddFolderPermissions", "ModifyFolderPermissions")
+      | extend Folder = parse_json(Item).ParentFolder
+      | extend Reader = tostring(Folder.MemberUpn), Rights = tostring(Folder.MemberRights), Mailbox = strcat(UserId, ":", tostring(Folder.Path))
+      | where Reader in~ ("Default", "Anonymous", "Everyone") and Rights has "ReadAny";
+  union ByCommand, ByOutlook
+  | project TimeGenerated, Account = UserId, IP = extract(@"^\[?([0-9a-fA-F\.:]+?)\]?(:\d+)?$", 1, ClientIP), Mailbox, Reader, Rights, Operation
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

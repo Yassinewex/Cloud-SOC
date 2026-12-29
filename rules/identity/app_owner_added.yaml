@@ -1,0 +1,32 @@
+id: 0a1c7bff-53fd-5b2f-928c-6bae8039c26f
+name: New owner for several applications
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: The owner of an application can create secrets for it. Here one account made itself, or another account, owner of several applications.
+response: Ask why. If there is no reason, remove the owners and look for new secrets on these applications.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [AuditLogs]
+queryFrequency: 1h
+queryPeriod: 2h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Persistence]
+relevantTechniques: [T1098]
+query: |
+  AuditLogs
+  | where OperationName in~ ("Add owner to application", "Add owner to service principal") and Result =~ "success"
+  | extend Account = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), IP = tostring(InitiatedBy.user.ipAddress)
+  | summarize Applications = dcount(tostring(TargetResources)), StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by Account, IP
+  | where Applications >= 3 and EndTime > ago(1h)
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

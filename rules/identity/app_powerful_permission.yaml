@@ -1,0 +1,40 @@
+id: d0683562-fee3-5f25-9fc4-a36d5ab0e2fa
+name: Application receives a powerful permission
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: An application can now read every mailbox, or change roles and other applications, without any user.
+response: Check why the application needs it. If there is no reason, remove the permission and the secrets of the application.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [AuditLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [PrivilegeEscalation, Persistence]
+relevantTechniques: [T1098.003]
+query: |
+  let Dangerous = dynamic(["RoleManagement.ReadWrite.Directory", "AppRoleAssignment.ReadWrite.All", "Application.ReadWrite.All", "Directory.ReadWrite.All", "UserAuthenticationMethod.ReadWrite.All", "Policy.ReadWrite.ConditionalAccess", "Domain.ReadWrite.All", "full_access_as_app", "Mail.Read", "Mail.ReadWrite", "Mail.Send", "MailboxSettings.ReadWrite", "Files.Read.All", "Files.ReadWrite.All", "Sites.Read.All", "Sites.FullControl.All"]);
+  AuditLogs
+  | where OperationName =~ "Add app role assignment to service principal" and Result =~ "success"
+  | extend Account = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), IP = tostring(InitiatedBy.user.ipAddress)
+  | mv-expand Change = TargetResources[0].modifiedProperties to typeof(dynamic)
+  | where tostring(Change.displayName) == "AppRole.Value"
+  | extend Permission = trim('"', tostring(Change.newValue))
+  | where Permission in~ (Dangerous)
+  | project TimeGenerated, Account, IP, Application = tostring(TargetResources[1].displayName), Permission, Service = tostring(TargetResources[0].displayName)
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP
+  - entityType: CloudApplication
+    fieldMappings:
+      - identifier: Name
+        columnName: Application

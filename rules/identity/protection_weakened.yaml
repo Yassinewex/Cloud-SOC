@@ -1,0 +1,32 @@
+id: 6cd01f45-c26c-5d69-a5e0-ad86f83dd294
+name: Access policy changed or deleted
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A conditional access policy was deleted or changed, or users can again accept risky applications. This opens the door for the next step.
+response: Compare with the policy before. Put it back if nobody announced the change.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [AuditLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [DefenseEvasion]
+relevantTechniques: [T1556.009, T1562]
+query: |
+  AuditLogs
+  | where Result =~ "success"
+  | where OperationName in~ ("Delete conditional access policy", "Update conditional access policy", "Delete policy", "Update authorization policy", "Disable Security Defaults") or (OperationName =~ "Update policy" and tostring(TargetResources) has "SecurityDefaults")
+  | extend Account = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), IP = tostring(InitiatedBy.user.ipAddress)
+  | project TimeGenerated, Account, IP, Policy = tostring(TargetResources[0].displayName), Operation = OperationName
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

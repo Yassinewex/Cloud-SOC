@@ -1,0 +1,41 @@
+id: d1c732b6-bb27-561d-a84a-71faaa738906
+name: Many MFA requests refused
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: Someone who already has the password sends MFA requests again and again, and hopes that the user will accept one to make it stop.
+response: "The password is known by the attacker: change it. If Approved is true, close every session too. Ask the user to refuse requests they did not start."
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [SigninLogs]
+queryFrequency: 1h
+queryPeriod: 2h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [CredentialAccess]
+relevantTechniques: [T1621]
+query: |
+  let Refused = SigninLogs
+      | where ResultType == "500121"
+      // Two rows of windows, half a window apart: a burst is never cut in two
+      | mv-expand Window = pack_array(bin(TimeGenerated, 20m), bin(TimeGenerated + 10m, 20m) - 10m) to typeof(datetime)
+      | summarize Requests = count(), StartTime = min(TimeGenerated), LastRefusal = max(TimeGenerated), IP = take_any(IPAddress) by UserPrincipalName, Window
+      | where Requests >= 5 and LastRefusal > ago(1h)
+      | summarize arg_max(Requests, StartTime, LastRefusal, IP) by UserPrincipalName;
+  let Accepted = SigninLogs
+      | where ResultType == "0"
+      | project UserPrincipalName, IPAddress, AcceptedTime = TimeGenerated;
+  Refused
+  | join kind=leftouter Accepted on UserPrincipalName, $left.IP == $right.IPAddress
+  | extend Approved = isnotnull(AcceptedTime) and AcceptedTime between (StartTime .. (LastRefusal + 15m))
+  | summarize Approved = max(toint(Approved)) == 1 by StartTime, LastRefusal, Account = UserPrincipalName, IP, Requests
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

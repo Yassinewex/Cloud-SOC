@@ -1,0 +1,31 @@
+id: c6978b8d-e4ad-551e-ae5d-ac129d918f5c
+name: Sign-in with an old protocol
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: POP, IMAP and SMTP cannot ask for MFA. An attacker who has the password uses them to avoid it.
+response: Check that the user really has an old mail program. Then block old protocols for everybody with conditional access.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [SigninLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [InitialAccess, DefenseEvasion]
+relevantTechniques: [T1078.004]
+query: |
+  SigninLogs
+  | where ResultType == "0"
+  | where ClientAppUsed in~ ("IMAP4", "IMAP", "POP3", "POP", "Authenticated SMTP", "SMTP", "Exchange ActiveSync", "Exchange Web Services", "MAPI Over HTTP", "Other clients")
+  | summarize TimeGenerated = min(TimeGenerated), SignIns = count() by Account = UserPrincipalName, IP = IPAddress, Location, Protocol = ClientAppUsed
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

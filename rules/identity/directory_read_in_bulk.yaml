@@ -1,0 +1,37 @@
+id: 0c5b7a5e-6d1c-5f0a-9a3a-4d1b6f0e2c11
+name: Whole directory read
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: One identity lists the users, the groups, the roles, the applications and the devices in a few minutes. Tools such as AzureHound do this to find the shortest way to an administrator.
+response: Ask the person. If it was not them, close their sessions and change the password. Look for new roles and new secrets in the next hours.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [MicrosoftGraphActivityLogs]
+queryFrequency: 1h
+queryPeriod: 2h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Discovery]
+relevantTechniques: [T1087.004, T1069.003]
+query: |
+  MicrosoftGraphActivityLogs
+  | where RequestMethod == "GET" and ResponseStatusCode == 200
+  | extend List = tolower(extract(@"graph\.microsoft\.[a-z]+/[^/]+/([A-Za-z]+(?:/roleDefinitions|/roleAssignments)?)", 1, RequestUri)), Caller = coalesce(UserId, ServicePrincipalId)
+  | where List in ("users", "groups", "applications", "serviceprincipals", "devices", "directoryroles", "organization", "rolemanagement")
+  | extend KnownTool = UserAgent has_any ("azurehound", "bloodhound", "roadrecon", "roadtools", "AADInternals")
+  // Two rows of windows, half a window apart: a burst is never cut in two
+  | mv-expand Window = pack_array(bin(TimeGenerated, 30m), bin(TimeGenerated + 15m, 30m) - 15m) to typeof(datetime)
+  | summarize Lists = dcount(List), Read = make_set(List, 10), Requests = count(), KnownTool = max(toint(KnownTool)) == 1, Tool = take_any(UserAgent), StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by Account = Caller, IP = IPAddress, Window
+  | where (Lists >= 5 or KnownTool) and EndTime > ago(1h)
+  | summarize arg_max(Requests, StartTime, EndTime, Lists, Read, KnownTool, Tool) by Account, IP
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: AadUserId
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

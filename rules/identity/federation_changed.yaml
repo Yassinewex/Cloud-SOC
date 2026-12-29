@@ -1,0 +1,31 @@
+id: 5c60f958-da32-57e3-8c5b-0d9662fcbc15
+name: Sign-in of a domain moved elsewhere
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: The sign-in of a domain was given to another server. Whoever owns that server can sign in as anybody.
+response: This is one of the most serious alerts. Check the federation settings of the domain now, and close every administrator session if the change is unknown.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [AuditLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [DefenseEvasion, PrivilegeEscalation]
+relevantTechniques: [T1484.002]
+query: |
+  AuditLogs
+  | where OperationName in~ ("Set domain authentication", "Set federation settings on domain") and Result =~ "success"
+  | extend Account = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), IP = tostring(InitiatedBy.user.ipAddress)
+  | project TimeGenerated, Account, IP, Domain = tostring(TargetResources[0].displayName), Operation = OperationName
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

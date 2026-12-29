@@ -1,0 +1,32 @@
+id: 06fe9dac-e51f-5aa1-b681-a67181cbec01
+name: Many devices registered by one user
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: One account registers several devices in a day. A registered device can be trusted by the rules that protect the applications.
+response: Delete the devices that the user does not own, then close the sessions of the account.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [AuditLogs]
+queryFrequency: 1h
+queryPeriod: 1d
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Persistence]
+relevantTechniques: [T1098.005]
+query: |
+  AuditLogs
+  | where OperationName =~ "Register device" and Result =~ "success"
+  | extend Account = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), IP = tostring(InitiatedBy.user.ipAddress)
+  | summarize Devices = dcount(tostring(TargetResources[0].displayName)), Names = make_set(tostring(TargetResources[0].displayName), 20), IPs = make_set(IP, 10), IP = take_any(IP), StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by Account
+  | where Devices >= 4 and EndTime > ago(1h)
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

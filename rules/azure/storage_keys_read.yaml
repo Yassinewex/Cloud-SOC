@@ -1,0 +1,41 @@
+id: 9b82fcdf-850f-5fef-9062-545ac4d7e0b9
+name: Storage keys read by a new account
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: These keys open every file of the storage, and nobody can see who uses them. This account had not read them in the last two weeks.
+response: Ask the person. If it was not them, renew both keys at once, then read the storage logs.
+requiredDataConnectors:
+  - connectorId: AzureActivity
+    dataTypes: [AzureActivity]
+queryFrequency: 1h
+queryPeriod: 14d
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [CredentialAccess]
+relevantTechniques: [T1552]
+query: |
+  let Usual = AzureActivity
+      | where TimeGenerated < ago(1h) and OperationNameValue =~ "Microsoft.Storage/storageAccounts/listKeys/action"
+      | summarize by Caller;
+  // Without a week of logs, nobody knows who usually reads the keys
+  let Learned = toscalar(AzureActivity | summarize min(TimeGenerated)) < ago(7d);
+  AzureActivity
+  | where Learned and TimeGenerated >= ago(1h) and OperationNameValue =~ "Microsoft.Storage/storageAccounts/listKeys/action"
+  | where ActivityStatusValue in~ ("Success", "Succeeded", "Start", "Started", "Accept", "Accepted")
+  | join kind=leftanti Usual on Caller
+  | summarize TimeGenerated = min(TimeGenerated), Storages = dcount(_ResourceId), Resource = take_any(_ResourceId) by Account = Caller, IP = CallerIpAddress
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP
+  - entityType: AzureResource
+    fieldMappings:
+      - identifier: ResourceId
+        columnName: Resource

@@ -1,0 +1,31 @@
+id: f268412e-04fd-52af-b71c-f7df5fe594f4
+name: Guest invited
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Informational
+description: A person from outside was invited in the organisation.
+response: Usually normal. Check that the person who invited knows the guest.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [AuditLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Persistence]
+relevantTechniques: [T1136.003]
+query: |
+  AuditLogs
+  | where OperationName =~ "Invite external user" and Result =~ "success"
+  | extend Account = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), IP = tostring(InitiatedBy.user.ipAddress)
+  | project TimeGenerated, Account, IP, Guest = coalesce(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName))
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

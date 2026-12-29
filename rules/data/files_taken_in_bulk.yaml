@@ -1,0 +1,37 @@
+id: 3af52180-0376-5b8a-9f94-b128d6a02414
+name: Many files downloaded
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Medium
+description: One address downloads many files from the storage in an hour, with a key, a link or an account.
+response: "Find who it is: RequesterUpn if there is one, otherwise the key or the link. Renew the keys if nobody knows."
+requiredDataConnectors:
+  - connectorId: AzureStorageAccount
+    dataTypes: [StorageBlobLogs]
+queryFrequency: 1h
+queryPeriod: 2h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Exfiltration, Collection]
+relevantTechniques: [T1530]
+query: |
+  StorageBlobLogs
+  | where OperationName == "GetBlob" and StatusCode in ("200", "206") and AuthenticationType !~ "Anonymous"
+  | extend IP = tostring(split(CallerIpAddress, ":")[0])
+  | summarize Files = dcount(ObjectKey), Bytes = sum(ResponseBodySize), Account = take_anyif(RequesterUpn, isnotempty(RequesterUpn)), People = dcountif(RequesterUpn, isnotempty(RequesterUpn)), StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by IP, Storage = AccountName, AuthenticationType, Resource = _ResourceId
+  // An office has one address for everybody: count the files of each person
+  | where Files >= 100 * max_of(People, 1) and EndTime > ago(1h)
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP
+  - entityType: AzureResource
+    fieldMappings:
+      - identifier: ResourceId
+        columnName: Resource

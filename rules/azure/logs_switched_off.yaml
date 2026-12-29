@@ -1,0 +1,35 @@
+id: bd4f43e2-f962-5f6a-bc0e-f94844b46e98
+name: Logs or alerts switched off
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: Someone deleted the settings that send the logs, the place where they are kept, or a detection rule. Attackers do this first, so that nobody sees the rest.
+response: Put the setting back now. Everything this account did in the last day is suspicious.
+requiredDataConnectors:
+  - connectorId: AzureActivity
+    dataTypes: [AzureActivity]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [DefenseEvasion]
+relevantTechniques: [T1562.008]
+query: |
+  AzureActivity
+  | where OperationNameValue has_any ("MICROSOFT.INSIGHTS/DIAGNOSTICSETTINGS/DELETE", "MICROSOFT.OPERATIONALINSIGHTS/WORKSPACES/DELETE", "MICROSOFT.SECURITYINSIGHTS/ALERTRULES/DELETE", "MICROSOFT.SECURITYINSIGHTS/ONBOARDINGSTATES/DELETE", "MICROSOFT.INSIGHTS/DATACOLLECTIONRULES/DELETE", "MICROSOFT.INSIGHTS/DATACOLLECTIONRULEASSOCIATIONS/DELETE", "MICROSOFT.NETWORK/NETWORKWATCHERS/FLOWLOGS/DELETE")
+  | where ActivityStatusValue in~ ("Success", "Succeeded", "Start", "Started", "Accept", "Accepted")
+  | summarize TimeGenerated = min(TimeGenerated), Resource = take_any(_ResourceId) by CorrelationId, Account = Caller, IP = CallerIpAddress, Operation = OperationNameValue
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP
+  - entityType: AzureResource
+    fieldMappings:
+      - identifier: ResourceId
+        columnName: Resource

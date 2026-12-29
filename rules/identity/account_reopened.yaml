@@ -1,0 +1,38 @@
+id: a1a5efc4-44a7-5a3e-a8c3-e3f3e71de628
+name: Old account opened again with a new password
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: "A disabled account was enabled, and its password changed by an administrator, within an hour. Old accounts are a quiet way in: nobody looks at them."
+response: Ask the administrator. If they did not do it, disable the account again and treat the administrator account as stolen.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [AuditLogs]
+queryFrequency: 1h
+queryPeriod: 2h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Persistence]
+relevantTechniques: [T1098]
+query: |
+  let Enabled = AuditLogs
+      | where OperationName =~ "Enable account" and Result =~ "success"
+      | project EnabledTime = TimeGenerated, Target = tostring(TargetResources[0].userPrincipalName), InitiatedBy;
+  AuditLogs
+  | where OperationName =~ "Reset password (by admin)" and Result =~ "success"
+  | extend Target = tostring(TargetResources[0].userPrincipalName)
+  | project ResetTime = TimeGenerated, Target
+  | join kind=inner Enabled on Target
+  | where abs(datetime_diff("minute", ResetTime, EnabledTime)) <= 60 and max_of(ResetTime, EnabledTime) > ago(1h)
+  | extend Account = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), IP = tostring(InitiatedBy.user.ipAddress)
+  | summarize TimeGenerated = max(ResetTime), EnabledTime = min(EnabledTime) by Account, IP, Target
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

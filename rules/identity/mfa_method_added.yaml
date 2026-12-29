@@ -1,0 +1,32 @@
+id: cf3f3e69-c178-5d23-b8e6-f32e65c87680
+name: New way to pass MFA
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: Low
+description: A phone, an application or a temporary pass was added to an account. An attacker who entered once does this to enter again.
+response: Normal for a new employee or a new phone. If the user did not do it, remove the method, close the sessions and change the password.
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [AuditLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Persistence]
+relevantTechniques: [T1098.005, T1556.006]
+query: |
+  AuditLogs
+  | where Result =~ "success"
+  | where OperationName in~ ("User registered security info", "Admin registered security info") or OperationName startswith "Create Temporary Access Pass"
+  | extend Account = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), IP = tostring(InitiatedBy.user.ipAddress)
+  | project TimeGenerated, Account, IP, Target = coalesce(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName)), Method = ResultReason, Operation = OperationName
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP

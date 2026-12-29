@@ -1,0 +1,34 @@
+id: c78ed304-965b-5400-992e-f84cc45c869f
+name: Mailbox rule that hides or forwards emails
+version: 1.0.0
+kind: Scheduled
+status: Available
+severity: High
+description: A rule sends emails outside, deletes them, or moves them to a folder that nobody reads. After entering a mailbox, attackers do this to steal emails and to hide the answers.
+response: Delete the rule. Close the sessions of the user and change their password. Read the emails sent since then.
+requiredDataConnectors:
+  - connectorId: Office365
+    dataTypes: [OfficeActivity]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [DefenseEvasion, Collection]
+relevantTechniques: [T1564.008, T1114.003]
+query: |
+  OfficeActivity
+  | where Operation in~ ("New-InboxRule", "Set-InboxRule", "UpdateInboxRules")
+  | extend Given = parse_json(Parameters)
+  | mv-apply P = Given on (summarize Values = make_bag(bag_pack(tostring(P.Name), tostring(P.Value))))
+  | extend Forward = strcat_delim(" ", tostring(Values.ForwardTo), tostring(Values.RedirectTo), tostring(Values.ForwardAsAttachmentTo)), Folder = tostring(Values.MoveToFolder), Deletes = tostring(Values.DeleteMessage) =~ "True", Read = tostring(Values.MarkAsRead) =~ "True"
+  | where Forward contains "@" or Deletes or Folder has_any ("RSS", "Archive", "Conversation History", "Junk", "Deleted Items")
+  | project TimeGenerated, Account = UserId, IP = extract(@"^\[?([0-9a-fA-F\.:]+?)\]?(:\d+)?$", 1, ClientIP), Rule = tostring(Values.Name), Forward = trim(@"\s+", Forward), Folder, Deletes, Read
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IP
