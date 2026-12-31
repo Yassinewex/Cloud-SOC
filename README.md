@@ -97,6 +97,7 @@ Then open `report.html`. When you have finished: `docker rm -f cloud-soc-kusto`.
 | 🔎 [**Detection-Lab**](https://github.com/Yassinewex/Detection-Lab) | Tests the Windows rules with real attacks. They are translated here |
 | ☁️ **Cloud-SOC** | Watches the cloud and the office together |
 | 🛡️ [**SOC**](https://github.com/Yassinewex/SOC) | Receives the alerts, for triage and investigation |
+| 🎯 [**Red-Team-Lab**](https://github.com/Yassinewex/Red-Team-Lab) | Attacks a lab Active Directory and measures how much the rules catch |
 | 🏢 [**Active Directory lab**](https://github.com/Yassinewex/Active-Directory-IIS-Lab) | The Windows network to protect |
 
 **One attack, five projects.** Sara receives a false email from her bank:
