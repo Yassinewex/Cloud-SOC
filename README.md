@@ -98,6 +98,7 @@ Then open `report.html`. When you have finished: `docker rm -f cloud-soc-kusto`.
 | ☁️ **Cloud-SOC** | Watches the cloud and the office together |
 | 🛡️ [**SOC**](https://github.com/Yassinewex/SOC) | Receives the alerts, for triage and investigation |
 | 🎯 [**Red-Team-Lab**](https://github.com/Yassinewex/Red-Team-Lab) | Attacks a lab Active Directory and measures how much the rules catch |
+| 🔒 [**Cloud-Guard**](https://github.com/Yassinewex/Cloud-Guard) | The prevention half: finds the open doors before an attack, where this project detects it after |
 | 🏢 [**Active Directory lab**](https://github.com/Yassinewex/Active-Directory-IIS-Lab) | The Windows network to protect |
 
 **One attack, five projects.** Sara receives a false email from her bank:
