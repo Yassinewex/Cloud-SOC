@@ -93,6 +93,7 @@ Then open `report.html`. When you have finished: `docker rm -f cloud-soc-kusto`.
 
 | Project | Its part |
 |---|---|
+| 🚀 [**BreachGate**](https://github.com/Yassinewex/BreachGate) | Attacks a web app like a hacker before launch and gives a ship / don't-ship verdict (DAST) |
 | 🎣 [**Phishing-Analyzer**](https://github.com/Yassinewex/Phishing-Analyzer) | Reads a suspicious email and gives the list of bad sites |
 | 🔎 [**Detection-Lab**](https://github.com/Yassinewex/Detection-Lab) | Tests the Windows rules with real attacks. They are translated here |
 | ☁️ **Cloud-SOC** | Watches the cloud and the office together |
